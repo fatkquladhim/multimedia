@@ -1,0 +1,2 @@
+# This directory stores Newman test reports
+# HTML reports will be generated here after running: npm run test:api

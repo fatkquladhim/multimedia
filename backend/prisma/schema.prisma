@@ -1,0 +1,311 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== CORE MODULE ====================
+
+model Role {
+  id          Int       @id @default(autoincrement())
+  roleName    String    @unique @map("role_name")
+  permissions Json      // { can_approve_task: true, can_manage_tools: true, ... }
+  users       User[]
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@map("roles")
+}
+
+model Division {
+  id           Int      @id @default(autoincrement())
+  divisionName String   @unique @map("division_name")
+  isCyber      Boolean  @default(false) @map("is_cyber")
+  users        User[]
+  tasks        Task[]
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("divisions")
+}
+
+model Platform {
+  id           Int      @id @default(autoincrement())
+  platformName String   @unique @map("platform_name")
+  users        User[]
+  tasks        Task[]
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("platforms")
+}
+
+model Room {
+  id            Int      @id @default(autoincrement())
+  roomName      String   @unique @map("room_name")
+  kepalaKamarId Int?     @map("kepala_kamar_id")
+  kepalaKamar   User?    @relation("RoomHead", fields: [kepalaKamarId], references: [id])
+  members       User[]   @relation("RoomMembers")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("rooms")
+}
+
+model User {
+  id                   Int               @id @default(autoincrement())
+  name                 String
+  email                String            @unique
+  password             String
+  roleId               Int               @map("role_id")
+  role                 Role              @relation(fields: [roleId], references: [id])
+  divisionId           Int               @map("division_id")
+  division             Division          @relation(fields: [divisionId], references: [id])
+  platformId           Int?              @map("platform_id")
+  platform             Platform?         @relation(fields: [platformId], references: [id])
+  kamarId              Int?              @map("kamar_id")
+  kamar                Room?             @relation("RoomMembers", fields: [kamarId], references: [id])
+  memberGrade          MemberGrade       @default(E) @map("member_grade")
+  totalTechnicalPoints Int               @default(0) @map("total_technical_points")
+  spStatus             Int               @default(0) @map("sp_status") // 0-3
+  isActive             Boolean           @default(true) @map("is_active")
+  
+  // Relations
+  tasks                Task[]
+  pointLogs            PointLog[]
+  roomsAsHead          Room[]  @relation("RoomHead")
+  dailyMonitoring      DailyMonitoring[]
+  dailyMonitoringAsChecker DailyMonitoring[] @relation("Checker")
+  disiplinReports      DisiplinReport[]  @relation("Reported")
+  disiplinReportsAsReporter DisiplinReport[] @relation("Reporter")
+  assetLoans           AssetLoan[]
+  nightPermits         NightPermit[]
+  nightPermitsAsSecurity NightPermit[] @relation("Security")
+  financialLogs        FinancialLog[]
+  documentsCreated     Document[]        @relation("DocumentCreator")
+  
+  createdAt            DateTime          @default(now()) @map("created_at")
+  updatedAt            DateTime          @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+enum MemberGrade {
+  A
+  B
+  C
+  D
+  E
+}
+
+// ==================== MULTIMEDIA MODULE ====================
+
+model Task {
+  id            Int           @id @default(autoincrement())
+  userId        Int           @map("user_id")
+  user          User          @relation(fields: [userId], references: [id])
+  divisionId    Int           @map("division_id")
+  division      Division      @relation(fields: [divisionId], references: [id])
+  platformId    Int?          @map("platform_id")
+  platform      Platform?     @relation(fields: [platformId], references: [id])
+  title         String
+  description   String?       @db.Text
+  fileUrl       String?       @map("file_url")
+  status        TaskStatus    @default(pending)
+  pointsEarned  Int           @default(0) @map("points_earned")
+  approvedByDivision Int?     @map("approved_by_division")
+  approvedByPlatform Int?     @map("approved_by_platform")
+  rejectedBy    Int?          @map("rejected_by")
+  rejectionNote String?       @map("rejection_note") @db.Text
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  @@map("tasks")
+}
+
+enum TaskStatus {
+  pending
+  approved_division
+  approved_platform
+  rejected
+}
+
+model PointLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  user      User      @relation(fields: [userId], references: [id])
+  amount    Int       // Positive or negative
+  reason    String
+  taskId    Int?      @map("task_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("point_logs")
+}
+
+// ==================== PONDOK MODULE ====================
+
+model DailyMonitoring {
+  id               Int      @id @default(autoincrement())
+  userId           Int      @map("user_id")
+  user             User      @relation(fields: [userId], references: [id])
+  checkerId        Int      @map("checker_id")
+  checker          User      @relation("Checker", fields: [checkerId], references: [id])
+  ngajiStatus      Boolean  @default(false) @map("ngaji_status")
+  hafalanProgress  String?  @map("hafalan_progress") @db.Text
+  behaviorScore    Int      @default(5) @map("behavior_score") // 1-10
+  note             String?  @db.Text
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, createdAt]) // One record per user per day
+  @@map("daily_monitoring")
+}
+
+model DisiplinReport {
+  id             Int           @id @default(autoincrement())
+  userId         Int           @map("user_id")
+  user           User           @relation("Reported", fields: [userId], references: [id])
+  reporterId     Int           @map("reporter_id")
+  reporter       User           @relation("Reporter", fields: [reporterId], references: [id])
+  violationType  ViolationType @map("violation_type")
+  description    String        @db.Text
+  spIssued       Int           @default(0) @map("sp_issued") // 0-3
+  createdAt      DateTime      @default(now()) @map("created_at")
+
+  @@map("disiplin_reports")
+}
+
+enum ViolationType {
+  ringan
+  sedang
+  berat
+}
+
+// ==================== LOGISTICS MODULE ====================
+
+model Asset {
+  id                Int         @id @default(autoincrement())
+  assetName         String      @map("asset_name")
+  minGradeRequired  MemberGrade @default(E) @map("min_grade_required")
+  stockTotal        Int         @map("stock_total")
+  stockAvailable    Int         @map("stock_available")
+  isForRental       Boolean     @default(false) @map("is_for_rental")
+  rentalPrice       Decimal?    @map("rental_price") @db.Decimal(15, 2)
+  loans             AssetLoan[]
+  createdAt         DateTime    @default(now()) @map("created_at")
+  updatedAt         DateTime    @updatedAt @map("updated_at")
+
+  @@map("assets")
+}
+
+model AssetLoan {
+  id               Int           @id @default(autoincrement())
+  assetId          Int           @map("asset_id")
+  asset            Asset         @relation(fields: [assetId], references: [id])
+  userId           Int           @map("user_id")
+  user             User          @relation(fields: [userId], references: [id])
+  loanDate         DateTime      @map("loan_date")
+  returnDate       DateTime?     @map("return_date")
+  actualReturnDate DateTime?     @map("actual_return_date")
+  status           LoanStatus    @default(requested)
+  securityApproval Boolean      @default(false) @map("security_approval")
+  approvedBy       Int?          @map("approved_by")
+  note             String?       @db.Text
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  @@map("asset_loans")
+}
+
+enum LoanStatus {
+  requested
+  borrowed
+  returned
+  rejected
+}
+
+// ==================== ADMINISTRATION MODULE ====================
+
+model FinancialLog {
+  id           Int            @id @default(autoincrement())
+  category     FinancialCategory
+  type         FinancialType
+  amount       Decimal        @db.Decimal(15, 2)
+  description  String         @db.Text
+  evidenceUrl  String?        @map("evidence_url")
+  bendaharaId  Int            @map("bendahara_id")
+  bendahara    User           @relation(fields: [bendaharaId], references: [id])
+  createdAt    DateTime       @default(now()) @map("created_at")
+
+  @@map("financial_logs")
+}
+
+enum FinancialCategory {
+  iuran
+  sewa_alat
+  operasional
+  lainnya
+}
+
+enum FinancialType {
+  income
+  expense
+}
+
+model Document {
+  id         Int           @id @default(autoincrement())
+  docNumber  String        @unique @map("doc_number")
+  title      String
+  type       DocType
+  fileUrl    String        @map("file_url")
+  createdBy  Int           @map("created_by")
+  creator    User          @relation("DocumentCreator", fields: [createdBy], references: [id])
+  createdAt  DateTime      @default(now()) @map("created_at")
+
+  @@map("documents")
+}
+
+enum DocType {
+  surat_masuk
+  surat_keluar
+  notulensi
+}
+
+model NightPermit {
+  id             Int         @id @default(autoincrement())
+  userId         Int         @map("user_id")
+  user           User        @relation(fields: [userId], references: [id])
+  reason         String      @db.Text
+  destination    String
+  startTime      DateTime    @map("start_time")
+  endTime        DateTime    @map("end_time")
+  actualReturn   DateTime?   @map("actual_return")
+  permitType     PermitType  @map("permit_type")
+  status         PermitStatus @default(pending)
+  securityId     Int?        @map("security_id")
+  security       User?       @relation("Security", fields: [securityId], references: [id])
+  rejectionNote  String?     @map("rejection_note") @db.Text
+  isAutoApproved Boolean     @default(false) @map("is_auto_approved")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  @@map("night_permits")
+}
+
+enum PermitType {
+  tugas
+  pribadi
+  darurat
+}
+
+enum PermitStatus {
+  pending
+  approved
+  rejected
+  expired
+}

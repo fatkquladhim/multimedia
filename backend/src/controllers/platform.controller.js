@@ -1,0 +1,41 @@
+const platformService = require('../services/platform.service');
+const response = require('../utils/response');
+
+const getPlatforms = async (req, res, next) => {
+  try {
+    const platforms = await platformService.getPlatforms();
+    return response.success(res, platforms, 'Platforms retrieved successfully');
+  } catch (error) { next(error); }
+};
+
+const getPlatformById = async (req, res, next) => {
+  try {
+    const platform = await platformService.getPlatformById(req.params.id);
+    return response.success(res, platform, 'Platform retrieved successfully');
+  } catch (error) { next(error); }
+};
+
+const createPlatform = async (req, res, next) => {
+  try {
+    const { platformName } = req.body;
+    if (!platformName) return response.error(res, 'Platform name is required', 400);
+    const platform = await platformService.createPlatform({ platformName });
+    return response.success(res, platform, 'Platform created successfully', 201);
+  } catch (error) { next(error); }
+};
+
+const updatePlatform = async (req, res, next) => {
+  try {
+    const platform = await platformService.updatePlatform(req.params.id, req.body);
+    return response.success(res, platform, 'Platform updated successfully');
+  } catch (error) { next(error); }
+};
+
+const deletePlatform = async (req, res, next) => {
+  try {
+    await platformService.deletePlatform(req.params.id);
+    return response.success(res, null, 'Platform deleted successfully');
+  } catch (error) { next(error); }
+};
+
+module.exports = { getPlatforms, getPlatformById, createPlatform, updatePlatform, deletePlatform };

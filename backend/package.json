@@ -1,0 +1,56 @@
+{
+  "name": "erp-multimedia-backend",
+  "version": "1.0.0",
+  "description": "Multimedia & Organization ERP System Backend",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "nodemon src/index.js",
+    "test": "jest",
+    "test:watch": "jest --watchALL",
+    "test:api": "newman run tests/erp-api-collection.json -e tests/erp-api-environment.json -r htmlextra --reporter-htmlextra-export tests/reports/api-test-report.html",
+    "test:api:ci": "newman run tests/erp-api-collection.json -e tests/erp-api-environment.json -r cli,json --reporter-json-export tests/reports/api-test-report.json",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:migrate:prod": "prisma migrate deploy",
+    "prisma:seed": "node prisma/seed.js",
+    "prisma:studio": "prisma studio",
+    "prisma:reset": "prisma migrate reset --force"
+  },
+  "keywords": [
+    "erp",
+    "multimedia",
+    "organization",
+    "management"
+  ],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@prisma/client": "^5.22.0",
+    "bcrypt": "^6.0.0",
+    "cors": "^2.8.6",
+    "dotenv": "^17.3.1",
+    "exceljs": "^4.4.0",
+    "express": "^5.2.1",
+    "helmet": "^8.1.0",
+    "joi": "^18.0.2",
+    "jsonwebtoken": "^9.0.3",
+    "morgan": "^1.10.1",
+    "multer": "^2.0.2",
+    "pdfkit": "^0.17.2",
+    "prisma": "^5.22.0",
+    "swagger-ui-express": "^5.0.1",
+    "yamljs": "^0.3.0"
+  },
+  "devDependencies": {
+    "jest": "^30.2.0",
+    "newman": "^6.2.1",
+    "newman-reporter-htmlextra": "^1.22.11",
+    "nodemon": "^3.1.11",
+    "supertest": "^7.2.2"
+  },
+  "prisma": {
+    "seed": "node prisma/seed.js"
+  }
+}
