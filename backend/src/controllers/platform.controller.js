@@ -1,5 +1,6 @@
 const platformService = require('../services/platform.service');
 const response = require('../utils/response');
+const { parseId } = require('../utils/validation');
 
 const getPlatforms = async (req, res, next) => {
   try {
@@ -10,7 +11,8 @@ const getPlatforms = async (req, res, next) => {
 
 const getPlatformById = async (req, res, next) => {
   try {
-    const platform = await platformService.getPlatformById(req.params.id);
+    const id = parseId(req.params.id);
+    const platform = await platformService.getPlatformById(id);
     return response.success(res, platform, 'Platform retrieved successfully');
   } catch (error) { next(error); }
 };
@@ -26,14 +28,16 @@ const createPlatform = async (req, res, next) => {
 
 const updatePlatform = async (req, res, next) => {
   try {
-    const platform = await platformService.updatePlatform(req.params.id, req.body);
+    const id = parseId(req.params.id);
+    const platform = await platformService.updatePlatform(id, req.body);
     return response.success(res, platform, 'Platform updated successfully');
   } catch (error) { next(error); }
 };
 
 const deletePlatform = async (req, res, next) => {
   try {
-    await platformService.deletePlatform(req.params.id);
+    const id = parseId(req.params.id);
+    await platformService.deletePlatform(id);
     return response.success(res, null, 'Platform deleted successfully');
   } catch (error) { next(error); }
 };

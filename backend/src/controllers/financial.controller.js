@@ -1,10 +1,10 @@
 const financialService = require('../services/financial.service');
 const response = require('../utils/response');
+const { parsePagination } = require('../utils/validation');
 
 const getFinancialLogs = async (req, res, next) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
+    const { page, limit } = parsePagination(req.query.page, req.query.limit || 20);
     const { logs, total } = await financialService.getFinancialLogs(page, limit, req.query);
     return response.paginated(res, logs, page, limit, total, 'Financial logs retrieved');
   } catch (error) { next(error); }
@@ -16,7 +16,13 @@ const createFinancialLog = async (req, res, next) => {
     if (!category || !type || !amount || !description) {
       return response.error(res, 'category, type, amount, and description are required', 400);
     }
-    const log = await financialService.createFinancialLog(req.user.id, req.body);
+    
+    const logData = {
+      ...req.body,
+      amount: parseFloat(amount) || 0
+    };
+    
+    const log = await financialService.createFinancialLog(req.user.id, logData);
     return response.success(res, log, 'Financial log created', 201);
   } catch (error) { next(error); }
 };

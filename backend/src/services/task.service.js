@@ -52,14 +52,24 @@ const getTasks = async (page = 1, limit = 10, filters = {}, user = null) => {
   }
 
   // Apply filters
-  if (filters.userId) where.userId = parseInt(filters.userId);
   if (filters.divisionId) where.divisionId = parseInt(filters.divisionId);
   if (filters.platformId) where.platformId = parseInt(filters.platformId);
   if (filters.status) where.status = filters.status;
+  if (filters.type) where.type = filters.type;
+  if (filters.priority) where.priority = filters.priority;
 
-  // Anggota can only see their own tasks
+  // Anggota can only see their assigned tasks
   if (user && user.role?.roleName === 'Anggota') {
-    where.userId = user.id;
+    where.assignees = {
+      some: { userId: user.id }
+    };
+  }
+
+  // Filter by assigned user
+  if (filters.assignedTo) {
+    where.assignees = {
+      some: { userId: parseInt(filters.assignedTo) }
+    };
   }
 
   const [tasks, total] = await Promise.all([
@@ -67,10 +77,28 @@ const getTasks = async (page = 1, limit = 10, filters = {}, user = null) => {
       where,
       skip,
       take: limit,
-      include: {
-        user: { select: { id: true, name: true, memberGrade: true } },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        type: true,
+        priority: true,
+        status: true,
+        pointsEarned: true,
+        dueDate: true,
+        fileUrl: true,
+        createdAt: true,
+        updatedAt: true,
         division: { select: { id: true, divisionName: true } },
-        platform: { select: { id: true, platformName: true } }
+        platform: { select: { id: true, platformName: true, type: true } },
+        assignees: {
+          select: {
+            user: { select: { id: true, nim: true, name: true, memberGrade: true } }
+          }
+        },
+        _count: {
+          select: { assignees: true }
+        }
       },
       orderBy: { createdAt: 'desc' }
     }),
@@ -86,18 +114,47 @@ const getTasks = async (page = 1, limit = 10, filters = {}, user = null) => {
 const getTaskById = async (id, user = null) => {
   const task = await prisma.task.findUnique({
     where: { id: parseInt(id) },
-    include: {
-      user: { select: { id: true, name: true, email: true, memberGrade: true } },
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      type: true,
+      priority: true,
+      status: true,
+      pointsEarned: true,
+      dueDate: true,
+      fileUrl: true,
+      approvedByDivision: true,
+      approvedByPlatform: true,
+      rejectedBy: true,
+      rejectionNote: true,
+      createdAt: true,
+      updatedAt: true,
       division: { select: { id: true, divisionName: true, isCyber: true } },
-      platform: { select: { id: true, platformName: true } }
+      platform: { select: { id: true, platformName: true, type: true } },
+      assignees: {
+        select: {
+          user: { 
+            select: { 
+              id: true, 
+              nim: true, 
+              name: true, 
+              email: true, 
+              memberGrade: true,
+              profileImage: true
+            } 
+          }
+        }
+      }
     }
   });
 
   if (!task) throw new Error('Task not found');
 
   // Check access for Anggota
-  if (user && user.role?.roleName === 'Anggota' && task.userId !== user.id) {
-    throw new Error('Access denied');
+  if (user && user.role?.roleName === 'Anggota') {
+    const isAssigned = task.assignees.some(a => a.user.id === user.id);
+    if (!isAssigned) throw new Error('Access denied');
   }
 
   return task;
@@ -107,30 +164,64 @@ const getTaskById = async (id, user = null) => {
  * Submit new task
  */
 const submitTask = async (userId, taskData) => {
-  const { title, description, fileUrl, divisionId, platformId } = taskData;
+  const { title, description, fileUrl, divisionId, platformId, type, priority, dueDate, assignedTo, points } = taskData;
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { divisionId: true }
   });
 
+  // Create task with assignees
   const task = await prisma.task.create({
     data: {
-      userId,
       title,
       description,
       fileUrl,
+      type: type || 'regular',
+      priority: priority || 'medium',
+      dueDate: dueDate ? new Date(dueDate) : null,
+      pointsEarned: points || 0,
       divisionId: divisionId || user.divisionId,
       platformId: platformId ? parseInt(platformId) : null,
-      status: 'pending'
+      status: 'pending',
+      assignees: {
+        create: (assignedTo || [userId]).map(uid => ({
+          userId: parseInt(uid)
+        }))
+      }
     },
+    include: {
+      division: { select: { divisionName: true } },
+      platform: { select: { platformName: true } },
+      assignees: {
+        select: {
+          user: { select: { id: true, nim: true, name: true } }
+        }
+      }
+    }
+  });
+
+  return task;
+};
+
+/**
+ * Update task status (for workflow)
+ */
+const updateTaskStatus = async (taskId, status, user = null) => {
+  const task = await prisma.task.findUnique({
+    where: { id: parseInt(taskId) }
+  });
+
+  if (!task) throw new Error('Task not found');
+
+  return prisma.task.update({
+    where: { id: parseInt(taskId) },
+    data: { status },
     include: {
       division: { select: { divisionName: true } },
       platform: { select: { platformName: true } }
     }
   });
-
-  return task;
 };
 
 /**
@@ -148,7 +239,7 @@ const approveByDivision = async (taskId, approverId) => {
   const updatedTask = await prisma.task.update({
     where: { id: parseInt(taskId) },
     data: {
-      status: 'approved_division',
+      status: 'in_progress',
       approvedByDivision: approverId
     }
   });
@@ -157,15 +248,41 @@ const approveByDivision = async (taskId, approverId) => {
 };
 
 /**
- * Approve task by platform head
+ * Submit task for approval
  */
-const approveByPlatform = async (taskId, approverId, pointsEarned = 10) => {
+const submitForApproval = async (taskId, userId, submitData) => {
+  const task = await prisma.task.findUnique({
+    where: { id: parseInt(taskId) },
+    include: { assignees: true }
+  });
+
+  if (!task) throw new Error('Task not found');
+  
+  // Check if user is assigned to this task
+  const isAssigned = task.assignees.some(a => a.userId === userId);
+  if (!isAssigned) throw new Error('Access denied');
+
+  if (task.status !== 'in_progress') throw new Error('Task must be in progress to submit');
+
+  return prisma.task.update({
+    where: { id: parseInt(taskId) },
+    data: {
+      status: 'submitted',
+      fileUrl: submitData.fileUrl || task.fileUrl
+    }
+  });
+};
+
+/**
+ * Approve task (final approval)
+ */
+const approveTask = async (taskId, approverId, pointsEarned = 10) => {
   const task = await prisma.task.findUnique({
     where: { id: parseInt(taskId) }
   });
 
   if (!task) throw new Error('Task not found');
-  if (task.status !== 'approved_division') throw new Error('Task must be approved by division first');
+  if (task.status !== 'submitted') throw new Error('Task must be submitted for approval');
 
   // Update task and user points in transaction
   const result = await prisma.$transaction(async (tx) => {
@@ -173,35 +290,42 @@ const approveByPlatform = async (taskId, approverId, pointsEarned = 10) => {
     const updatedTask = await tx.task.update({
       where: { id: parseInt(taskId) },
       data: {
-        status: 'approved_platform',
+        status: 'approved',
         approvedByPlatform: approverId,
         pointsEarned
       }
     });
 
-    // Add point log
-    await tx.pointLog.create({
-      data: {
-        userId: task.userId,
-        amount: pointsEarned,
-        reason: `Task approved: ${task.title}`,
-        taskId: task.id
-      }
-    });
+    // Add point logs for all assignees
+    for (const assignee of await tx.taskAssignment.findMany({ where: { taskId: task.id } })) {
+      await tx.pointLog.create({
+        data: {
+          userId: assignee.userId,
+          amount: pointsEarned,
+          reason: `Task approved: ${task.title}`,
+          type: 'earned',
+          source: 'task',
+          referenceId: task.id
+        }
+      });
 
-    // Update user total points
-    await tx.user.update({
-      where: { id: task.userId },
-      data: {
-        totalTechnicalPoints: { increment: pointsEarned }
-      }
-    });
+      // Update user total points
+      await tx.user.update({
+        where: { id: assignee.userId },
+        data: {
+          totalTechnicalPoints: { increment: pointsEarned }
+        }
+      });
+    }
 
     return updatedTask;
   });
 
-  // Recalculate grade
-  await updateUserGrade(task.userId);
+  // Recalculate grades for all assignees
+  const assignees = await prisma.taskAssignment.findMany({ where: { taskId: task.id } });
+  for (const assignee of assignees) {
+    await updateUserGrade(assignee.userId);
+  }
 
   return result;
 };
@@ -215,7 +339,7 @@ const rejectTask = async (taskId, rejecterId, rejectionNote) => {
   });
 
   if (!task) throw new Error('Task not found');
-  if (task.status === 'approved_platform') throw new Error('Cannot reject approved task');
+  if (task.status === 'approved') throw new Error('Cannot reject approved task');
 
   return prisma.task.update({
     where: { id: parseInt(taskId) },
@@ -232,20 +356,48 @@ const rejectTask = async (taskId, rejecterId, rejectionNote) => {
  */
 const updateTask = async (taskId, userId, taskData) => {
   const task = await prisma.task.findUnique({
-    where: { id: parseInt(taskId) }
+    where: { id: parseInt(taskId) },
+    include: { assignees: true }
   });
 
   if (!task) throw new Error('Task not found');
-  if (task.userId !== userId) throw new Error('Access denied');
+  
+  // Check if user is assigned to this task
+  const isAssigned = task.assignees.some(a => a.userId === userId);
+  if (!isAssigned) throw new Error('Access denied');
+  
   if (task.status !== 'pending') throw new Error('Can only update pending tasks');
+
+  const updateData = {
+    title: taskData.title,
+    description: taskData.description,
+    fileUrl: taskData.fileUrl,
+    type: taskData.type,
+    priority: taskData.priority,
+    dueDate: taskData.dueDate ? new Date(taskData.dueDate) : null,
+    platformId: taskData.platformId ? parseInt(taskData.platformId) : null
+  };
+
+  // Update assignees if provided
+  if (taskData.assignedTo && taskData.assignedTo.length > 0) {
+    await prisma.taskAssignment.deleteMany({ where: { taskId: parseInt(taskId) } });
+    await prisma.taskAssignment.createMany({
+      data: taskData.assignedTo.map(uid => ({
+        taskId: parseInt(taskId),
+        userId: parseInt(uid)
+      }))
+    });
+  }
 
   return prisma.task.update({
     where: { id: parseInt(taskId) },
-    data: {
-      title: taskData.title,
-      description: taskData.description,
-      fileUrl: taskData.fileUrl,
-      platformId: taskData.platformId ? parseInt(taskData.platformId) : null
+    data: updateData,
+    include: {
+      division: { select: { divisionName: true } },
+      platform: { select: { platformName: true } },
+      assignees: {
+        select: { user: { select: { id: true, nim: true, name: true } } }
+      }
     }
   });
 };
@@ -255,13 +407,19 @@ const updateTask = async (taskId, userId, taskData) => {
  */
 const deleteTask = async (taskId, userId) => {
   const task = await prisma.task.findUnique({
-    where: { id: parseInt(taskId) }
+    where: { id: parseInt(taskId) },
+    include: { assignees: true }
   });
 
   if (!task) throw new Error('Task not found');
-  if (task.userId !== userId) throw new Error('Access denied');
+  
+  // Check if user is assigned to this task
+  const isAssigned = task.assignees.some(a => a.userId === userId);
+  if (!isAssigned) throw new Error('Access denied');
+  
   if (task.status !== 'pending') throw new Error('Can only delete pending tasks');
 
+  await prisma.taskAssignment.deleteMany({ where: { taskId: parseInt(taskId) } });
   await prisma.task.delete({
     where: { id: parseInt(taskId) }
   });
@@ -269,15 +427,143 @@ const deleteTask = async (taskId, userId) => {
   return true;
 };
 
+/**
+ * Get task statistics
+ */
+const getTaskStats = async (user = null) => {
+  const where = {};
+
+  // Apply division filter for Ketua roles
+  if (user && user.role?.roleName === 'Ketua 1') {
+    where.division = { isCyber: false };
+  } else if (user && user.role?.roleName === 'Ketua 2') {
+    where.division = { isCyber: true };
+  }
+
+  const [total, pending, inProgress, submitted, approved, rejected, byPriority, byType] = await Promise.all([
+    prisma.task.count({ where }),
+    prisma.task.count({ where: { ...where, status: 'pending' } }),
+    prisma.task.count({ where: { ...where, status: 'in_progress' } }),
+    prisma.task.count({ where: { ...where, status: 'submitted' } }),
+    prisma.task.count({ where: { ...where, status: 'approved' } }),
+    prisma.task.count({ where: { ...where, status: 'rejected' } }),
+    prisma.task.groupBy({
+      by: ['priority'],
+      where,
+      _count: { id: true }
+    }),
+    prisma.task.groupBy({
+      by: ['type'],
+      where,
+      _count: { id: true }
+    })
+  ]);
+
+  const priorityStats = { low: 0, medium: 0, high: 0, urgent: 0 };
+  for (const p of byPriority) {
+    priorityStats[p.priority] = p._count.id;
+  }
+
+  const typeStats = { regular: 0, project: 0, event: 0, training: 0 };
+  for (const t of byType) {
+    typeStats[t.type] = t._count.id;
+  }
+
+  return {
+    total,
+    pending,
+    inProgress,
+    submitted,
+    approved,
+    rejected,
+    byPriority: priorityStats,
+    byType: typeStats
+  };
+};
+
+/**
+ * Get my tasks (for current user)
+ */
+const getMyTasks = async (userId, filters = {}) => {
+  const where = {
+    assignees: { some: { userId } }
+  };
+
+  if (filters.status) where.status = filters.status;
+
+  const tasks = await prisma.task.findMany({
+    where,
+    select: {
+      id: true,
+      title: true,
+      type: true,
+      priority: true,
+      status: true,
+      pointsEarned: true,
+      dueDate: true,
+      platform: { select: { id: true, platformName: true } },
+      division: { select: { id: true, divisionName: true } }
+    },
+    orderBy: { dueDate: 'asc' },
+    take: filters.limit || 10
+  });
+
+  return tasks;
+};
+
+/**
+ * Get tasks pending approval (for approvers)
+ */
+const getPendingApproval = async (user, filters = {}) => {
+  const where = {
+    status: 'submitted'
+  };
+
+  // Apply division filter for Ketua roles
+  if (user.role?.roleName === 'Ketua 1') {
+    where.division = { isCyber: false };
+  } else if (user.role?.roleName === 'Ketua 2') {
+    where.division = { isCyber: true };
+  }
+
+  const tasks = await prisma.task.findMany({
+    where,
+    select: {
+      id: true,
+      title: true,
+      type: true,
+      priority: true,
+      dueDate: true,
+      createdAt: true,
+      division: { select: { id: true, divisionName: true } },
+      platform: { select: { id: true, platformName: true } },
+      assignees: {
+        select: {
+          user: { select: { id: true, nim: true, name: true } }
+        }
+      }
+    },
+    orderBy: { submittedAt: 'desc' },
+    take: filters.limit || 10
+  });
+
+  return tasks;
+};
+
 module.exports = {
   getTasks,
   getTaskById,
   submitTask,
+  updateTaskStatus,
   approveByDivision,
-  approveByPlatform,
+  submitForApproval,
+  approveTask,
   rejectTask,
   updateTask,
   deleteTask,
   updateUserGrade,
-  calculateGrade
+  calculateGrade,
+  getTaskStats,
+  getMyTasks,
+  getPendingApproval
 };

@@ -1,5 +1,6 @@
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
+const { permitDTO, requestDTO } = require('../dtos');
 
 const getPermits = async (page = 1, limit = 20, filters = {}, user = null) => {
   const skip = (page - 1) * limit;
@@ -20,7 +21,14 @@ const getPermits = async (page = 1, limit = 20, filters = {}, user = null) => {
       skip,
       take: limit,
       include: {
-        user: { select: { id: true, name: true, memberGrade: true } },
+        user: { 
+          select: { 
+            id: true, 
+            name: true, 
+            memberGrade: true,
+            division: { select: { divisionName: true } }
+          } 
+        },
         security: { select: { id: true, name: true } }
       },
       orderBy: { createdAt: 'desc' }
@@ -28,11 +36,17 @@ const getPermits = async (page = 1, limit = 20, filters = {}, user = null) => {
     prisma.nightPermit.count({ where })
   ]);
 
-  return { permits, total };
+  // Transform using DTO
+  return {
+    permits: permits.map(permitDTO.toResponse),
+    total
+  };
 };
 
 const submitPermit = async (userId, data) => {
-  const { reason, destination, startTime, endTime, permitType } = data;
+  // Use DTO to transform request
+  const backendData = requestDTO.permitToBackend(data);
+  const { reason, startTime, endTime, destination, permitType, contactNumber, notes } = backendData;
 
   // Get user
   const user = await prisma.user.findUnique({
@@ -50,7 +64,7 @@ const submitPermit = async (userId, data) => {
   // Grade A gets auto-approval
   const isAutoApproved = user.memberGrade === 'A';
 
-  return prisma.nightPermit.create({
+  const permit = await prisma.nightPermit.create({
     data: {
       userId,
       reason,
@@ -58,10 +72,25 @@ const submitPermit = async (userId, data) => {
       startTime: new Date(startTime),
       endTime: new Date(endTime),
       permitType,
+      contactNumber,
+      notes,
       status: isAutoApproved ? 'approved' : 'pending',
       isAutoApproved
+    },
+    include: {
+      user: { 
+        select: { 
+          id: true, 
+          name: true, 
+          memberGrade: true,
+          division: { select: { divisionName: true } }
+        } 
+      }
     }
   });
+
+  // Transform using DTO
+  return permitDTO.toResponse(permit);
 };
 
 const approvePermit = async (permitId, securityId) => {

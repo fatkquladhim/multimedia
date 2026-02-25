@@ -83,4 +83,20 @@ const getSPHistory = async (userId) => {
   });
 };
 
-module.exports = { getReports, createReport, issueSP, getSPHistory };
+const deleteReport = async (id) => {
+  const report = await prisma.disiplinReport.findUnique({
+    where: { id: parseInt(id) }
+  });
+
+  if (!report) {
+    throw new Error('Report not found');
+  }
+
+  await prisma.disiplinReport.delete({
+    where: { id: parseInt(id) }
+  });
+
+  return true;
+};
+
+module.exports = { getReports, createReport, issueSP, getSPHistory, deleteReport };

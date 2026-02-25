@@ -5,60 +5,83 @@ const response = require('../utils/response');
 const prisma = new PrismaClient();
 
 /**
+ * Extract token from request
+ * Priority: Cookie > Authorization Header
+ */
+const extractToken = (req) => {
+  // First, try to get token from httpOnly cookie
+  if (req.cookies && req.cookies.token) {
+    return req.cookies.token;
+  }
+
+  // Fallback to Authorization header for backward compatibility
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    return authHeader.split(' ')[1];
+  }
+
+  return null;
+};
+
+/**
+ * Get user from database by ID
+ */
+const getUserById = async (userId) => {
+  return prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      roleId: true,
+      divisionId: true,
+      platformId: true,
+      kamarId: true,
+      memberGrade: true,
+      totalTechnicalPoints: true,
+      spStatus: true,
+      isActive: true,
+      role: {
+        select: {
+          id: true,
+          roleName: true,
+          permissions: true
+        }
+      },
+      division: {
+        select: {
+          id: true,
+          divisionName: true,
+          isCyber: true
+        }
+      },
+      platform: {
+        select: {
+          id: true,
+          platformName: true
+        }
+      }
+    }
+  });
+};
+
+/**
  * Authentication middleware
- * Verifies JWT token and attaches user to request
+ * Verifies JWT token (from cookie or header) and attaches user to request
  */
 const authMiddleware = async (req, res, next) => {
   try {
-    // Get token from header
-    const authHeader = req.headers.authorization;
-    
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    const token = extractToken(req);
+
+    if (!token) {
       return response.error(res, 'No token provided. Access denied.', 401);
     }
-
-    const token = authHeader.split(' ')[1];
 
     // Verify token
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
     // Get user from database
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.userId },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        roleId: true,
-        divisionId: true,
-        platformId: true,
-        kamarId: true,
-        memberGrade: true,
-        totalTechnicalPoints: true,
-        spStatus: true,
-        isActive: true,
-        role: {
-          select: {
-            id: true,
-            roleName: true,
-            permissions: true
-          }
-        },
-        division: {
-          select: {
-            id: true,
-            divisionName: true,
-            isCyber: true
-          }
-        },
-        platform: {
-          select: {
-            id: true,
-            platformName: true
-          }
-        }
-      }
-    });
+    const user = await getUserById(decoded.userId);
 
     if (!user) {
       return response.error(res, 'User not found.', 401);
@@ -92,35 +115,11 @@ const authMiddleware = async (req, res, next) => {
  */
 const optionalAuth = async (req, res, next) => {
   try {
-    const authHeader = req.headers.authorization;
-    
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.split(' ')[1];
+    const token = extractToken(req);
+
+    if (token) {
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      
-      const user = await prisma.user.findUnique({
-        where: { id: decoded.userId },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          roleId: true,
-          divisionId: true,
-          platformId: true,
-          kamarId: true,
-          memberGrade: true,
-          totalTechnicalPoints: true,
-          spStatus: true,
-          isActive: true,
-          role: {
-            select: {
-              id: true,
-              roleName: true,
-              permissions: true
-            }
-          }
-        }
-      });
+      const user = await getUserById(decoded.userId);
 
       if (user && user.isActive) {
         req.user = {
@@ -129,7 +128,7 @@ const optionalAuth = async (req, res, next) => {
         };
       }
     }
-    
+
     next();
   } catch (error) {
     // Continue without user if token is invalid

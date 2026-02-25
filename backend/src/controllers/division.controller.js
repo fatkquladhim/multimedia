@@ -1,5 +1,6 @@
 const divisionService = require('../services/division.service');
 const response = require('../utils/response');
+const { parseId } = require('../utils/validation');
 
 const getDivisions = async (req, res, next) => {
   try {
@@ -12,7 +13,8 @@ const getDivisions = async (req, res, next) => {
 
 const getDivisionById = async (req, res, next) => {
   try {
-    const division = await divisionService.getDivisionById(req.params.id);
+    const id = parseId(req.params.id);
+    const division = await divisionService.getDivisionById(id);
     return response.success(res, division, 'Division retrieved successfully');
   } catch (error) {
     next(error);
@@ -25,7 +27,10 @@ const createDivision = async (req, res, next) => {
     if (!divisionName) {
       return response.error(res, 'Division name is required', 400);
     }
-    const division = await divisionService.createDivision({ divisionName, isCyber });
+    const division = await divisionService.createDivision({ 
+      divisionName, 
+      isCyber: isCyber === true 
+    });
     return response.success(res, division, 'Division created successfully', 201);
   } catch (error) {
     next(error);
@@ -34,7 +39,8 @@ const createDivision = async (req, res, next) => {
 
 const updateDivision = async (req, res, next) => {
   try {
-    const division = await divisionService.updateDivision(req.params.id, req.body);
+    const id = parseId(req.params.id);
+    const division = await divisionService.updateDivision(id, req.body);
     return response.success(res, division, 'Division updated successfully');
   } catch (error) {
     next(error);
@@ -43,7 +49,8 @@ const updateDivision = async (req, res, next) => {
 
 const deleteDivision = async (req, res, next) => {
   try {
-    await divisionService.deleteDivision(req.params.id);
+    const id = parseId(req.params.id);
+    await divisionService.deleteDivision(id);
     return response.success(res, null, 'Division deleted successfully');
   } catch (error) {
     next(error);

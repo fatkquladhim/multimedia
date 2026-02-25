@@ -49,6 +49,32 @@ const comparePassword = async (password, hashedPassword) => {
 };
 
 /**
+ * Transform user data for frontend compatibility
+ */
+const transformUserForFrontend = (user) => {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    roleId: user.roleId,
+    roleName: user.role?.roleName || null,
+    divisionId: user.divisionId,
+    divisionName: user.division?.divisionName || user.division?.name || null,
+    platformId: user.platformId,
+    platformName: user.platform?.platformName || user.platform?.name || null,
+    kamarId: user.kamarId,
+    kamarName: user.kamar?.roomName || user.kamar?.name || null,
+    memberGrade: user.memberGrade,
+    totalTechnicalPoints: user.totalTechnicalPoints,
+    spStatus: user.spStatus,
+    isActive: user.isActive,
+    permissions: user.role?.permissions || {},
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt
+  };
+};
+
+/**
  * Login service
  */
 const login = async (email, password) => {
@@ -58,7 +84,8 @@ const login = async (email, password) => {
     include: {
       role: true,
       division: true,
-      platform: true
+      platform: true,
+      kamar: true
     }
   });
 
@@ -81,11 +108,11 @@ const login = async (email, password) => {
   const token = generateToken(user);
   const refreshToken = generateRefreshToken(user.id);
 
-  // Return user without password
-  const { password: _, ...userWithoutPassword } = user;
+  // Transform user for frontend
+  const transformedUser = transformUserForFrontend(user);
 
   return {
-    user: userWithoutPassword,
+    user: transformedUser,
     token,
     refreshToken
   };
@@ -123,14 +150,13 @@ const register = async (userData) => {
     include: {
       role: true,
       division: true,
-      platform: true
+      platform: true,
+      kamar: true
     }
   });
 
-  // Return user without password
-  const { password: _, ...userWithoutPassword } = user;
-
-  return userWithoutPassword;
+  // Transform user for frontend
+  return transformUserForFrontend(user);
 };
 
 /**
@@ -174,11 +200,16 @@ const getCurrentUser = async (userId) => {
       id: true,
       name: true,
       email: true,
+      roleId: true,
+      divisionId: true,
+      platformId: true,
+      kamarId: true,
       memberGrade: true,
       totalTechnicalPoints: true,
       spStatus: true,
       isActive: true,
       createdAt: true,
+      updatedAt: true,
       role: {
         select: {
           id: true,
@@ -212,7 +243,8 @@ const getCurrentUser = async (userId) => {
     throw new Error('User not found');
   }
 
-  return user;
+  // Transform user for frontend compatibility
+  return transformUserForFrontend(user);
 };
 
 /**

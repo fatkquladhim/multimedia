@@ -10,5 +10,6 @@ router.get('/', checkPermission('can_view_reports'), disiplinController.getRepor
 router.post('/', checkPermission('can_report_disiplin'), disiplinController.createReport);
 router.post('/:id/issue-sp', checkPermission('can_issue_sp'), disiplinController.issueSP);
 router.get('/sp-history/:userId', isOwnerOrAdmin('userId'), disiplinController.getSPHistory);
+router.delete('/:id', checkPermission('can_manage_users'), disiplinController.deleteReport);
 
 module.exports = router;

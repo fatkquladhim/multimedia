@@ -5,6 +5,27 @@ const { authMiddleware } = require('../middlewares/auth.middleware');
 const { checkPermission, isAdmin, isOwnerOrAdmin } = require('../middlewares/rbac.middleware');
 
 /**
+ * @route   GET /api/users/leaderboard
+ * @desc    Get leaderboard
+ * @access  Private
+ */
+router.get('/leaderboard', 
+  authMiddleware, 
+  userController.getLeaderboard
+);
+
+/**
+ * @route   GET /api/users/stats
+ * @desc    Get user statistics
+ * @access  Private (Admin, SDM)
+ */
+router.get('/stats', 
+  authMiddleware, 
+  checkPermission('can_manage_users'), 
+  userController.getUserStats
+);
+
+/**
  * @route   GET /api/users
  * @desc    Get all users with pagination
  * @access  Private (Admin, SDM)
@@ -60,6 +81,17 @@ router.delete('/:id',
 );
 
 /**
+ * @route   PATCH /api/users/:id/status
+ * @desc    Update user status (activate/deactivate)
+ * @access  Private (Admin)
+ */
+router.patch('/:id/status', 
+  authMiddleware, 
+  isAdmin, 
+  userController.updateUserStatus
+);
+
+/**
  * @route   POST /api/users/:id/reset-password
  * @desc    Reset user password
  * @access  Private (Admin)
@@ -79,6 +111,17 @@ router.get('/:id/points',
   authMiddleware, 
   isOwnerOrAdmin('id'), 
   userController.getUserPoints
+);
+
+/**
+ * @route   POST /api/users/:id/points
+ * @desc    Adjust user points
+ * @access  Private (Admin, SDM)
+ */
+router.post('/:id/points', 
+  authMiddleware, 
+  checkPermission('can_manage_grade'), 
+  userController.adjustUserPoints
 );
 
 /**

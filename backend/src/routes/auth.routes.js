@@ -13,10 +13,10 @@ router.post('/login', authController.login);
 
 /**
  * @route   POST /api/auth/register
- * @desc    Register new user (Admin only)
- * @access  Private (Admin)
+ * @desc    Register new user (Public)
+ * @access  Public
  */
-router.post('/register', authMiddleware, isAdmin, authController.register);
+router.post('/register', authController.register);
 
 /**
  * @route   GET /api/auth/me

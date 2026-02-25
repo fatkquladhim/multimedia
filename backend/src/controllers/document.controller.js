@@ -1,10 +1,10 @@
 const documentService = require('../services/document.service');
 const response = require('../utils/response');
+const { parseId, parsePagination } = require('../utils/validation');
 
 const getDocuments = async (req, res, next) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
+    const { page, limit } = parsePagination(req.query.page, req.query.limit || 20);
     const { documents, total } = await documentService.getDocuments(page, limit, req.query);
     return response.paginated(res, documents, page, limit, total, 'Documents retrieved');
   } catch (error) { next(error); }
@@ -12,7 +12,8 @@ const getDocuments = async (req, res, next) => {
 
 const getDocumentById = async (req, res, next) => {
   try {
-    const doc = await documentService.getDocumentById(req.params.id);
+    const id = parseId(req.params.id);
+    const doc = await documentService.getDocumentById(id);
     return response.success(res, doc, 'Document retrieved');
   } catch (error) { next(error); }
 };
@@ -30,7 +31,8 @@ const createDocument = async (req, res, next) => {
 
 const deleteDocument = async (req, res, next) => {
   try {
-    await documentService.deleteDocument(req.params.id);
+    const id = parseId(req.params.id);
+    await documentService.deleteDocument(id);
     return response.success(res, null, 'Document deleted');
   } catch (error) { next(error); }
 };

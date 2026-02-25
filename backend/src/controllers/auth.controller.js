@@ -1,5 +1,23 @@
 const authService = require('../services/auth.service');
 const response = require('../utils/response');
+const { parseId, isValidEmail, validatePassword } = require('../utils/validation');
+
+// Cookie options for JWT
+const COOKIE_OPTIONS = {
+  httpOnly: true, // Cannot be accessed by JavaScript
+  secure: process.env.NODE_ENV === 'production', // Only send over HTTPS in production
+  sameSite: 'lax', // Protect against CSRF
+  maxAge: 24 * 60 * 60 * 1000, // 24 hours in milliseconds
+  path: '/',
+};
+
+const REFRESH_COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'lax',
+  maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days in milliseconds
+  path: '/',
+};
 
 /**
  * Login controller
@@ -13,9 +31,18 @@ const login = async (req, res, next) => {
       return response.error(res, 'Email and password are required', 400);
     }
 
+    if (!isValidEmail(email)) {
+      return response.error(res, 'Invalid email format', 400);
+    }
+
     const result = await authService.login(email, password);
 
-    return response.success(res, result, 'Login successful');
+    // Set HTTP-only cookies
+    res.cookie('token', result.token, COOKIE_OPTIONS);
+    res.cookie('refreshToken', result.refreshToken, REFRESH_COOKIE_OPTIONS);
+
+    // Return user data without tokens (tokens are in cookies)
+    return response.success(res, { user: result.user }, 'Login successful');
   } catch (error) {
     next(error);
   }
@@ -33,14 +60,23 @@ const register = async (req, res, next) => {
       return response.error(res, 'Name, email, password, roleId, and divisionId are required', 400);
     }
 
+    if (!isValidEmail(email)) {
+      return response.error(res, 'Invalid email format', 400);
+    }
+
+    const passwordValidation = validatePassword(password);
+    if (!passwordValidation.valid) {
+      return response.error(res, passwordValidation.message, 400);
+    }
+
     const user = await authService.register({
       name,
       email,
       password,
-      roleId,
-      divisionId,
-      platformId,
-      kamarId
+      roleId: parseId(roleId),
+      divisionId: parseId(divisionId),
+      platformId: platformId ? parseId(platformId) : undefined,
+      kamarId: kamarId ? parseId(kamarId) : undefined
     });
 
     return response.success(res, user, 'User registered successfully', 201);
@@ -74,8 +110,9 @@ const changePassword = async (req, res, next) => {
       return response.error(res, 'Old password and new password are required', 400);
     }
 
-    if (newPassword.length < 6) {
-      return response.error(res, 'New password must be at least 6 characters', 400);
+    const passwordValidation = validatePassword(newPassword);
+    if (!passwordValidation.valid) {
+      return response.error(res, passwordValidation.message, 400);
     }
 
     await authService.changePassword(req.user.id, oldPassword, newPassword);
@@ -92,13 +129,17 @@ const changePassword = async (req, res, next) => {
  */
 const refreshToken = async (req, res, next) => {
   try {
-    const { refreshToken } = req.body;
+    // Get refresh token from cookie or body
+    const refreshToken = req.cookies?.refreshToken || req.body.refreshToken;
 
     if (!refreshToken) {
       return response.error(res, 'Refresh token is required', 400);
     }
 
     const newToken = await authService.refreshToken(refreshToken);
+
+    // Set new token in cookie
+    res.cookie('token', newToken, COOKIE_OPTIONS);
 
     return response.success(res, { token: newToken }, 'Token refreshed successfully');
   } catch (error) {
@@ -112,8 +153,10 @@ const refreshToken = async (req, res, next) => {
  */
 const logout = async (req, res, next) => {
   try {
-    // In a stateless JWT system, logout is handled client-side
-    // by removing the token from storage
+    // Clear cookies
+    res.clearCookie('token', { path: '/' });
+    res.clearCookie('refreshToken', { path: '/' });
+    
     return response.success(res, null, 'Logout successful');
   } catch (error) {
     next(error);
